@@ -1,0 +1,10 @@
+{
+  "name": "mail-butler-fixture-demo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/vue": "4.0.191",
+    "vite": "8.4.1",
+    "vue": "3.5.47"
+  }
+}

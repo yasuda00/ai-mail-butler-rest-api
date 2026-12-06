@@ -1,0 +1,31 @@
+import express from 'express';
+import { memoryAdapter } from 'better-auth/adapters/memory';
+import { fromNodeHeaders } from 'better-auth/node';
+import { createHmac } from 'node:crypto';
+import { createServer as createVite } from 'vite';
+import { createAuth } from '../src/auth.js';
+import { createFixtureRouter } from './fixture-router.js';
+
+if (process.env.NODE_ENV === 'production') throw new Error('Fixture demo cannot run in production');
+const port = Number(process.env.FIXTURE_PORT ?? 4173);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid FIXTURE_PORT');
+const origin = `http://127.0.0.1:${port}`;
+const secret = 'local-fixture-secret-never-use-in-production';
+const auth = createAuth({ prisma:{}, env:{ BETTER_AUTH_URL:origin, BETTER_AUTH_SECRET:secret, GOOGLE_CLIENT_ID:'fixture', GOOGLE_CLIENT_SECRET:'fixture' }, database:memoryAdapter({user:[],session:[],account:[],verification:[]}) });
+const ctx = await auth.$context;
+const user = await ctx.internalAdapter.createUser({email:'reader@example.test',name:'Fixture Reader',emailVerified:true});
+const session = await ctx.internalAdapter.createSession(user.id);
+const signature = createHmac('sha256',secret).update(session.token).digest('base64');
+const app = express();
+app.disable('x-powered-by');
+app.use((req,res,next) => { res.set('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"); next(); });
+app.post('/fixture-sign-in', (req,res) => {
+  if (req.get('origin') !== origin) return res.sendStatus(403);
+  res.cookie(ctx.authCookies.sessionToken.name, `${session.token}.${signature}`, {httpOnly:true,sameSite:'strict',path:'/'});
+  res.sendStatus(204);
+});
+app.use(express.json({limit:'16kb'}));
+app.use(createFixtureRouter(async req => (await auth.api.getSession({headers:fromNodeHeaders(req.headers)}))?.user.email));
+const vite = await createVite({configFile:false, resolve:{alias:{vue:'vue/dist/vue.esm-bundler.js'}}, root:'demo', server:{middlewareMode:true,ws:false}, appType:'spa'});
+app.use(vite.middlewares);
+app.listen(port,'127.0.0.1', () => console.log(`Fixture demo: ${origin}`));
